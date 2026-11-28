@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  GoogleAuthProvider,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
@@ -34,10 +36,24 @@ export function useAuth() {
     }
   }
 
+  async function signInWithGoogle() {
+    if (!auth) return;
+    setError(null);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user') return;
+      setError('No se pudo iniciar sesión con Google. Verifica que Google esté activado en Firebase.');
+    }
+  }
+
   async function signOut() {
     if (!auth) return;
     await firebaseSignOut(auth);
   }
 
-  return { user, loading, error, signIn, signOut };
+  return { user, loading, error, signIn, signInWithGoogle, signOut };
 }

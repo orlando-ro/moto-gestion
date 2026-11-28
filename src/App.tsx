@@ -26,7 +26,14 @@ import { MotosPage } from './pages/MotosPage';
 import { PersonasPage } from './pages/PersonasPage';
 
 export default function App() {
-  const { user, loading: authLoading, error: authError, signIn, signOut } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    error: authError,
+    signIn,
+    signInWithGoogle,
+    signOut,
+  } = useAuth();
   const online = useOnlineStatus();
   const [activeTab, setActiveTab] = useState<NavTab>('cobros');
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string | null>(null);
@@ -83,7 +90,13 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginScreen onSignIn={signIn} error={authError} />;
+    return (
+      <LoginScreen
+        onSignIn={signIn}
+        onGoogleSignIn={signInWithGoogle}
+        error={authError}
+      />
+    );
   }
 
   const recordedBy = user.email || user.uid;
