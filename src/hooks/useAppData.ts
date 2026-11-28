@@ -94,7 +94,22 @@ export function useAppData(enabled: boolean) {
     };
   }, [enabled]);
 
-  const today = getTodayRD();
+  const [today, setToday] = useState<string>(() => getTodayRD());
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getTodayRD();
+      setToday((prev) => (prev === next ? prev : next));
+    };
+    const intervalId = window.setInterval(syncToday, 60_000);
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', syncToday);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', syncToday);
+    };
+  }, []);
 
   const paymentsByAssignmentId = useMemo(() => {
     const map: Record<string, Payment[]> = {};

@@ -157,6 +157,9 @@ export function MotosPage({
                         .filter(Boolean)
                         .join(' · ') || 'Sin detalles adicionales'}
                     </p>
+                    {moto.notes && (
+                      <p className="text-xs text-slate-500 mt-0.5 italic">{moto.notes}</p>
+                    )}
                     {currentAssignment && (
                       <p className="text-sm font-semibold text-slate-800 mt-1">
                         Conductor: {currentAssignment.renterName}
@@ -187,7 +190,9 @@ export function MotosPage({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onUpdateMotorcycle(moto.id, { status: 'maintenance' })}
+                        onClick={() => {
+                          onUpdateMotorcycle(moto.id, { status: 'maintenance' }).catch(() => {});
+                        }}
                         className="min-h-10 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1.5 hover:bg-amber-100"
                       >
                         <Wrench className="h-3.5 w-3.5" />
@@ -199,7 +204,9 @@ export function MotosPage({
                   {moto.status === 'maintenance' && (
                     <button
                       type="button"
-                      onClick={() => onUpdateMotorcycle(moto.id, { status: 'available' })}
+                      onClick={() => {
+                        onUpdateMotorcycle(moto.id, { status: 'available' }).catch(() => {});
+                      }}
                       className="flex-1 min-h-10 px-3 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700"
                     >
                       Marcar disponible
@@ -236,8 +243,12 @@ export function MotosPage({
                       <button
                         type="button"
                         onClick={async () => {
-                          await onUnassignMotorcycle(currentAssignment.id, moto.id);
-                          setConfirmUnassignMoto(null);
+                          try {
+                            await onUnassignMotorcycle(currentAssignment.id, moto.id);
+                            setConfirmUnassignMoto(null);
+                          } catch {
+                            // Error surfaced in App banner
+                          }
                         }}
                         className="flex-1 min-h-9 rounded-lg bg-red-700 text-white text-xs font-bold"
                       >

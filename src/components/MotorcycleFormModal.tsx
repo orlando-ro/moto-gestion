@@ -21,20 +21,24 @@ export function MotorcycleFormModal({ initial, onSave, onClose }: MotorcycleForm
   const [color, setColor] = useState(initial?.color ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim() || saving) return;
     setSaving(true);
+    setError(null);
     try {
       await onSave({
         name: name.trim(),
-        plate: plate.trim() || undefined,
-        model: model.trim() || undefined,
-        color: color.trim() || undefined,
-        notes: notes.trim() || undefined,
+        plate: initial ? plate.trim() : plate.trim() || undefined,
+        model: initial ? model.trim() : model.trim() || undefined,
+        color: initial ? color.trim() : color.trim() || undefined,
+        notes: initial ? notes.trim() : notes.trim() || undefined,
       });
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la moto.');
     } finally {
       setSaving(false);
     }
@@ -138,6 +142,12 @@ export function MotorcycleFormModal({ initial, onSave, onClose }: MotorcycleForm
               className="w-full min-h-11 rounded-xl border border-slate-300 px-3.5 text-sm focus:border-slate-900 focus:outline-none"
             />
           </div>
+
+          {error && (
+            <div role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"

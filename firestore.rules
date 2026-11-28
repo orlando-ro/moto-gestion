@@ -267,7 +267,9 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isValidExcusedDay(request.resource.data, id) &&
         isCurrentUser(request.resource.data.recordedBy);
-      allow update: if false;
+      allow update: if isAuthenticated() &&
+        isValidExcusedDay(request.resource.data, id) &&
+        isCurrentUser(request.resource.data.recordedBy);
       allow delete: if isAuthenticated();
     }
 

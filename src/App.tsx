@@ -202,27 +202,24 @@ export default function App() {
               await runAction(() => createMotorcycle(firestore, data));
             }}
             onUpdateMotorcycle={async (id, patch) => {
-              await runAction(() => updateMotorcycle(firestore, id, patch));
+              const relatedIds = appData.assignments
+                .filter((a) => a.motorcycleId === id)
+                .map((a) => a.id);
+              await runAction(() => updateMotorcycle(firestore, id, patch, relatedIds));
             }}
             onAssignMotorcycle={async (motorcycle, payload) => {
-              await runAction(async () => {
-                let renterId = payload.renterId;
-                let renterName = renterId ? rentersById[renterId]?.name ?? '' : '';
-                if (!renterId && payload.newRenter) {
-                  renterId = await createRenter(firestore, payload.newRenter);
-                  renterName = payload.newRenter.name;
-                }
-                if (!renterId) throw new Error('Selecciona o crea una persona.');
-                await assignMotorcycle(firestore, {
+              await runAction(() =>
+                assignMotorcycle(firestore, {
                   motorcycleId: motorcycle.id,
                   motorcycleLabel: motorcycle.name,
-                  renterId,
-                  renterName,
+                  renterId: payload.renterId,
+                  renterName: payload.renterId ? rentersById[payload.renterId]?.name : undefined,
+                  newRenter: payload.newRenter,
                   dailyRate: payload.dailyRate,
                   startDate: payload.startDate,
                   notes: payload.notes,
-                });
-              });
+                }),
+              );
             }}
             onUnassignMotorcycle={async (assignmentId, motorcycleId) => {
               await runAction(() =>
@@ -244,7 +241,10 @@ export default function App() {
               await runAction(() => createRenter(firestore, data));
             }}
             onUpdateRenter={async (id, patch) => {
-              await runAction(() => updateRenter(firestore, id, patch));
+              const relatedIds = appData.assignments
+                .filter((a) => a.renterId === id)
+                .map((a) => a.id);
+              await runAction(() => updateRenter(firestore, id, patch, relatedIds));
             }}
             onSelectAssignment={(id) => setSelectedAssignmentId(id)}
           />

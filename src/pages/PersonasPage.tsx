@@ -103,6 +103,9 @@ export function PersonasPage({
                         </a>
                       )}
                     </div>
+                    {renter.notes && (
+                      <p className="text-xs text-slate-500 mt-1 italic">{renter.notes}</p>
+                    )}
                     {totalOwed > 0 && (
                       <p className="text-xs font-bold text-red-700 mt-1.5">
                         Deuda pendiente total: {formatRD(totalOwed)}

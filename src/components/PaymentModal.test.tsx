@@ -57,9 +57,21 @@ describe('PaymentModal', () => {
     expect(amountInput).toHaveValue('1800');
     expect(screen.getByText(/Queda al día\./i)).toBeInTheDocument();
 
-    // Reject 0
+    // Reject 0, negative, decimals, and > 1,000,000 (must NOT silently strip - or .)
     await user.clear(amountInput);
     await user.type(amountInput, '0');
+    expect(confirmBtn).toBeDisabled();
+
+    await user.clear(amountInput);
+    await user.type(amountInput, '-300');
+    expect(confirmBtn).toBeDisabled();
+
+    await user.clear(amountInput);
+    await user.type(amountInput, '150.5');
+    expect(confirmBtn).toBeDisabled();
+
+    await user.clear(amountInput);
+    await user.type(amountInput, '1000001');
     expect(confirmBtn).toBeDisabled();
 
     // Submit valid 900
@@ -68,5 +80,34 @@ describe('PaymentModal', () => {
     await user.click(confirmBtn);
 
     expect(onConfirm).toHaveBeenCalledWith({ amount: 900, note: '' });
+  });
+
+  it('displays inline error inside modal when confirmation fails', async () => {
+    const user = userEvent.setup();
+    const today = '2026-11-28';
+    const ledger = computeAssignmentLedger({
+      assignment,
+      payments: [],
+      excusedDays: [],
+      today,
+    });
+    const onConfirm = vi.fn().mockRejectedValue(new Error('Sin permisos para guardar'));
+
+    render(
+      <PaymentModal
+        assignment={assignment}
+        payments={[]}
+        excusedDays={[]}
+        ledger={ledger}
+        today={today}
+        onConfirm={onConfirm}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await user.type(screen.getByLabelText(/monto recibido/i), '300');
+    await user.click(screen.getByRole('button', { name: /confirmar cobro/i }));
+
+    expect(await screen.findByText('Sin permisos para guardar')).toBeInTheDocument();
   });
 });

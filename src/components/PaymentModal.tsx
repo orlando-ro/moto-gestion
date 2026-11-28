@@ -25,6 +25,7 @@ export function PaymentModal({
   const [amountStr, setAmountStr] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const parsedAmount = useMemo(() => {
     const trimmed = amountStr.trim();
@@ -32,7 +33,9 @@ export function PaymentModal({
     return Number.parseInt(trimmed, 10);
   }, [amountStr]);
 
-  const isValidAmount = parsedAmount > 0 && Number.isInteger(parsedAmount);
+  const isValidAmount =
+    parsedAmount > 0 && parsedAmount <= 1_000_000 && Number.isInteger(parsedAmount);
+  const showFormatHint = amountStr.trim().length > 0 && !isValidAmount;
 
   const preview = useMemo(() => {
     if (!isValidAmount) return null;
@@ -49,9 +52,12 @@ export function PaymentModal({
     e.preventDefault();
     if (!isValidAmount || submitting) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       await onConfirm({ amount: parsedAmount, note: note.trim() });
       onClose();
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'No se pudo guardar el cobro.');
     } finally {
       setSubmitting(false);
     }
@@ -114,13 +120,17 @@ export function PaymentModal({
               id="payment-amount"
               type="text"
               inputMode="numeric"
-              pattern="[0-9]*"
               autoFocus
               value={amountStr}
-              onChange={(e) => setAmountStr(e.target.value.replace(/[^\d]/g, ''))}
+              onChange={(e) => setAmountStr(e.target.value)}
               placeholder="Ej: 900"
               className="w-full min-h-14 rounded-xl border-2 border-slate-300 px-4 text-2xl font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
             />
+            {showFormatHint && (
+              <p className="text-xs font-medium text-red-600 mt-1">
+                Escribe un número entero entre 1 y 1,000,000 (sin decimales ni signos).
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -188,6 +198,15 @@ export function PaymentModal({
               className="w-full min-h-11 rounded-xl border border-slate-300 px-3.5 text-sm focus:border-slate-900 focus:outline-none"
             />
           </div>
+
+          {submitError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700"
+            >
+              {submitError}
+            </div>
+          )}
 
           <button
             type="submit"

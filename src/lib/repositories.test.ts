@@ -34,6 +34,8 @@ import {
   recordPayment,
   toggleExcusedDay,
   unassignMotorcycle,
+  updateMotorcycle,
+  updateRenter,
   voidPayment,
 } from './repositories';
 
@@ -55,7 +57,92 @@ describe('Firestore repositories', () => {
     await expect(recordPayment(fakeDb, { ...base, amount: 0 })).rejects.toThrow();
     await expect(recordPayment(fakeDb, { ...base, amount: -300 })).rejects.toThrow();
     await expect(recordPayment(fakeDb, { ...base, amount: 150.5 })).rejects.toThrow();
+    await expect(recordPayment(fakeDb, { ...base, amount: 1_000_001 })).rejects.toThrow();
     expect(mockSetDoc).not.toHaveBeenCalled();
+  });
+
+  it('rejects dailyRate above 100000 and atomically creates a new renter + assignment in one writeBatch', async () => {
+    await expect(
+      assignMotorcycle(fakeDb, {
+        motorcycleId: 'm1',
+        motorcycleLabel: 'CG Roja #1',
+        renterId: 'r1',
+        renterName: 'Juan Pérez',
+        dailyRate: 100_001,
+        startDate: '2026-11-28',
+      }),
+    ).rejects.toThrow();
+
+    const assignmentId = await assignMotorcycle(fakeDb, {
+      motorcycleId: 'm1',
+      motorcycleLabel: 'CG Roja #1',
+      newRenter: { name: 'Pedro Nuevo', cedula: '001-1234567-8' },
+      dailyRate: 300,
+      startDate: '2026-11-28',
+    });
+
+    expect(assignmentId).toBe('auto_assignments_1');
+    expect(mockBatchSet).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'renters/auto_renters_1' }),
+      expect.objectContaining({ name: 'Pedro Nuevo', cedula: '001-1234567-8' }),
+    );
+    expect(mockBatchSet).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'assignments/auto_assignments_1' }),
+      expect.objectContaining({ renterId: 'auto_renters_1', renterName: 'Pedro Nuevo' }),
+    );
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates denormalized assignment labels when editing motorcycle or renter name, and allows clearing optional fields', async () => {
+    await updateMotorcycle(
+      fakeDb,
+      'm1',
+      { name: 'CG Azul #2', plate: '' },
+      ['a1', 'a2'],
+    );
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'motorcycles/m1' }),
+      expect.objectContaining({ name: 'CG Azul #2', plate: '' }),
+    );
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'assignments/a1' }),
+      expect.objectContaining({ motorcycleLabel: 'CG Azul #2' }),
+    );
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'assignments/a2' }),
+      expect.objectContaining({ motorcycleLabel: 'CG Azul #2' }),
+    );
+
+    vi.clearAllMocks();
+    await updateRenter(fakeDb, 'r1', { name: 'Carlos Nuevo', cedula: '' }, ['a1']);
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'renters/r1' }),
+      expect.objectContaining({ name: 'Carlos Nuevo', cedula: '' }),
+    );
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'assignments/a1' }),
+      expect.objectContaining({ renterName: 'Carlos Nuevo' }),
+    );
+  });
+
+  it('resolves immediately when offline without hanging on server ACK', async () => {
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    mockSetDoc.mockImplementationOnce(() => new Promise(() => {})); // never resolves while offline
+
+    try {
+      const id = await recordPayment(fakeDb, {
+        assignmentId: 'a1',
+        renterId: 'r1',
+        motorcycleId: 'm1',
+        amount: 300,
+        businessDate: '2026-11-28',
+        recordedBy: 'uid1',
+      });
+      expect(id).toBe('auto_payments_1');
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
+    }
   });
 
   it('records valid payment with voided=false and voidedAt=null', async () => {

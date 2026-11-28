@@ -19,19 +19,23 @@ export function RenterFormModal({ initial, onSave, onClose }: RenterFormModalPro
   const [phone, setPhone] = useState(initial?.phone ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim() || saving) return;
     setSaving(true);
+    setError(null);
     try {
       await onSave({
         name: name.trim(),
-        cedula: cedula.trim() || undefined,
-        phone: phone.trim() || undefined,
-        notes: notes.trim() || undefined,
+        cedula: initial ? cedula.trim() : cedula.trim() || undefined,
+        phone: initial ? phone.trim() : phone.trim() || undefined,
+        notes: initial ? notes.trim() : notes.trim() || undefined,
       });
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la persona.');
     } finally {
       setSaving(false);
     }
@@ -128,6 +132,12 @@ export function RenterFormModal({ initial, onSave, onClose }: RenterFormModalPro
               className="w-full min-h-11 rounded-xl border border-slate-300 px-3.5 text-sm focus:border-slate-900 focus:outline-none"
             />
           </div>
+
+          {error && (
+            <div role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"

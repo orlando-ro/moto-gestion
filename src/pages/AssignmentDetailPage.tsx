@@ -97,6 +97,9 @@ export function AssignmentDetailPage({
             Desde {assignment.startDate}
             {assignment.endDate ? ` hasta ${assignment.endDate} (Retirado)` : ''}
           </p>
+          {assignment.notes && (
+            <p className="text-xs text-slate-500 mt-1 italic">{assignment.notes}</p>
+          )}
         </div>
 
         {(renter?.phone || renter?.cedula) && (

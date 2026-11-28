@@ -32,10 +32,12 @@ export function AssignMotorcycleModal({
   const [startDate, setStartDate] = useState(today);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const dailyRate = /^\d+$/.test(dailyRateStr.trim()) ? Number.parseInt(dailyRateStr.trim(), 10) : 0;
   const canSubmit =
     dailyRate > 0 &&
+    dailyRate <= 100_000 &&
     Boolean(startDate) &&
     (mode === 'existing' ? Boolean(selectedRenterId) : Boolean(newName.trim()));
 
@@ -43,6 +45,7 @@ export function AssignMotorcycleModal({
     e.preventDefault();
     if (!canSubmit || saving) return;
     setSaving(true);
+    setError(null);
     try {
       await onAssign({
         renterId: mode === 'existing' ? selectedRenterId : undefined,
@@ -59,6 +62,8 @@ export function AssignMotorcycleModal({
         notes: notes.trim() || undefined,
       });
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo asignar la moto.');
     } finally {
       setSaving(false);
     }
@@ -250,6 +255,12 @@ export function AssignMotorcycleModal({
               className="w-full min-h-11 rounded-xl border border-slate-300 px-3.5 text-sm focus:border-slate-900 focus:outline-none"
             />
           </div>
+
+          {error && (
+            <div role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"
