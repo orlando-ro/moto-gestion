@@ -1,0 +1,279 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Moto Gestión
+// ===============================================================
+//
+// Access Model:
+//   Private family motorcycle rental tracker. No public registration is
+//   enabled; family accounts are provisioned manually in Firebase Auth.
+//   Only authenticated Firebase Auth users (`request.auth != null`) may
+//   read or write the five application collections below. All other
+//   collections/paths are denied by default.
+//
+// Collection: motorcycles
+// Document ID: auto-generated
+// Fields:
+//   - name: string (required, 1..100 chars) - motorcycle nickname/label
+//   - status: string (required, 'available' | 'assigned' | 'maintenance')
+//   - currentAssignmentId: string | null (required, null or 1..128 chars)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//   - plate: string (optional, 0..200 chars)
+//   - model: string (optional, 0..200 chars)
+//   - color: string (optional, 0..200 chars)
+//   - notes: string (optional, 0..200 chars)
+//
+// Collection: renters
+// Document ID: auto-generated
+// Note: Shared family business directory; all authenticated family users
+//       manage renters.
+// Fields:
+//   - name: string (required, 1..120 chars)
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//   - cedula: string (optional, 0..30 chars)
+//   - phone: string (optional, 0..30 chars)
+//   - notes: string (optional, 0..300 chars)
+//
+// Collection: assignments
+// Document ID: auto-generated
+// Fields:
+//   - motorcycleId: string (required, 1..128 chars, immutable on update)
+//   - renterId: string (required, 1..128 chars, immutable on update)
+//   - motorcycleLabel: string (required, 1..150 chars)
+//   - renterName: string (required, 1..120 chars)
+//   - dailyRate: int (required, 1..100000)
+//   - startDate: string (required, YYYY-MM-DD)
+//   - endDate: string | null (required, null when active, YYYY-MM-DD when ended)
+//   - status: string (required, 'active' | 'ended')
+//   - createdAt: timestamp (required, immutable on update)
+//   - updatedAt: timestamp (required)
+//   - notes: string (optional, 0..300 chars)
+//
+// Collection: payments (append-only ledger; void-only updates, no deletes)
+// Document ID: auto-generated
+// Fields:
+//   - assignmentId: string (required, 1..128 chars, immutable)
+//   - renterId: string (required, 1..128 chars, immutable)
+//   - motorcycleId: string (required, 1..128 chars, immutable)
+//   - amount: int (required, 1..1000000, immutable)
+//   - paidAt: timestamp (required, immutable)
+//   - businessDate: string (required, YYYY-MM-DD, immutable)
+//   - voided: bool (required, false on create; may only transition false -> true)
+//   - voidedAt: timestamp | null (required, null on create; timestamp when voided)
+//   - recordedBy: string (required, 1..128 chars, immutable; must match creator UID or email)
+//   - note: string (optional, 0..300 chars, immutable)
+//
+// Collection: excusedDays (idempotent toggle; create/delete only, no updates)
+// Document ID: deterministic `${assignmentId}_${date}`
+// Fields:
+//   - assignmentId: string (required, 1..128 chars)
+//   - date: string (required, YYYY-MM-DD)
+//   - createdAt: timestamp (required)
+//   - recordedBy: string (required, 1..128 chars; must match creator UID or email)
+//   - reason: string (optional, 0..200 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidIdString(val) {
+      return isNonEmptyString(val, 128);
+    }
+
+    // Validates YYYY-MM-DD format (month 01-12, day 01-31)
+    function isValidYmdDate(val) {
+      return val is string &&
+        val.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isCurrentUser(val) {
+      return val is string && (
+        val == request.auth.uid ||
+        ('email' in request.auth.token && val == request.auth.token.email)
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators (called on BOTH create and update)
+    // ===============================================================
+
+    function isValidMotorcycle(data) {
+      return hasRequiredFields(['name', 'status', 'currentAssignmentId', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['name', 'plate', 'model', 'color', 'notes', 'status', 'currentAssignmentId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.name, 100) &&
+        data.status in ['available', 'assigned', 'maintenance'] &&
+        (data.currentAssignmentId == null || isValidIdString(data.currentAssignmentId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isOptionalString(data, 'plate', 200) &&
+        isOptionalString(data, 'model', 200) &&
+        isOptionalString(data, 'color', 200) &&
+        isOptionalString(data, 'notes', 200);
+    }
+
+    function isValidRenter(data) {
+      return hasRequiredFields(['name', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['name', 'cedula', 'phone', 'notes', 'createdAt', 'updatedAt']) &&
+        isNonEmptyString(data.name, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isOptionalString(data, 'cedula', 30) &&
+        isOptionalString(data, 'phone', 30) &&
+        isOptionalString(data, 'notes', 300);
+    }
+
+    function isValidAssignment(data) {
+      return hasRequiredFields([
+          'motorcycleId', 'renterId', 'motorcycleLabel', 'renterName',
+          'dailyRate', 'startDate', 'endDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'motorcycleId', 'renterId', 'motorcycleLabel', 'renterName',
+          'dailyRate', 'startDate', 'endDate', 'status', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidIdString(data.motorcycleId) &&
+        isValidIdString(data.renterId) &&
+        isNonEmptyString(data.motorcycleLabel, 150) &&
+        isNonEmptyString(data.renterName, 120) &&
+        data.dailyRate is int && data.dailyRate > 0 && data.dailyRate <= 100000 &&
+        isValidYmdDate(data.startDate) &&
+        (
+          (data.status == 'active' && data.endDate == null) ||
+          (data.status == 'ended' && isValidYmdDate(data.endDate))
+        ) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isOptionalString(data, 'notes', 300);
+    }
+
+    function isValidPayment(data) {
+      return hasRequiredFields([
+          'assignmentId', 'renterId', 'motorcycleId', 'amount',
+          'paidAt', 'businessDate', 'voided', 'voidedAt', 'recordedBy'
+        ]) &&
+        hasOnlyAllowedFields([
+          'assignmentId', 'renterId', 'motorcycleId', 'amount',
+          'paidAt', 'businessDate', 'note', 'voided', 'voidedAt', 'recordedBy'
+        ]) &&
+        isValidIdString(data.assignmentId) &&
+        isValidIdString(data.renterId) &&
+        isValidIdString(data.motorcycleId) &&
+        data.amount is int && data.amount > 0 && data.amount <= 1000000 &&
+        data.paidAt is timestamp &&
+        isValidYmdDate(data.businessDate) &&
+        isOptionalString(data, 'note', 300) &&
+        data.voided is bool &&
+        (
+          (data.voided == false && data.voidedAt == null) ||
+          (data.voided == true && data.voidedAt is timestamp)
+        ) &&
+        isNonEmptyString(data.recordedBy, 128);
+    }
+
+    function isValidExcusedDay(data, docId) {
+      return hasRequiredFields(['assignmentId', 'date', 'createdAt', 'recordedBy']) &&
+        hasOnlyAllowedFields(['assignmentId', 'date', 'reason', 'createdAt', 'recordedBy']) &&
+        isValidIdString(data.assignmentId) &&
+        isValidYmdDate(data.date) &&
+        docId == data.assignmentId + '_' + data.date &&
+        data.createdAt is timestamp &&
+        isNonEmptyString(data.recordedBy, 128) &&
+        isOptionalString(data, 'reason', 200);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /motorcycles/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidMotorcycle(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidMotorcycle(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if false;
+    }
+
+    match /renters/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidRenter(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidRenter(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if false;
+    }
+
+    match /assignments/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidAssignment(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidAssignment(request.resource.data) &&
+        areImmutableFieldsUnchanged(['motorcycleId', 'renterId', 'createdAt']);
+      allow delete: if false;
+    }
+
+    match /payments/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidPayment(request.resource.data) &&
+        isCurrentUser(request.resource.data.recordedBy) &&
+        request.resource.data.voided == false &&
+        request.resource.data.voidedAt == null;
+      allow update: if isAuthenticated() &&
+        isValidPayment(request.resource.data) &&
+        resource.data.voided == false &&
+        request.resource.data.voided == true &&
+        request.resource.data.voidedAt is timestamp &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voided', 'voidedAt']);
+      allow delete: if false;
+    }
+
+    match /excusedDays/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidExcusedDay(request.resource.data, id) &&
+        isCurrentUser(request.resource.data.recordedBy);
+      allow update: if false;
+      allow delete: if isAuthenticated();
+    }
+
+    // Default deny for all other collections and paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
